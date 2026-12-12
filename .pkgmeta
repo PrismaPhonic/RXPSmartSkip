@@ -1,0 +1,11 @@
+package-as: RXPSmartSkip
+
+move-folders:
+  RXPSmartSkip/RXPSmartSkip: RXPSmartSkip
+
+ignore:
+  - .github
+  - README.md
+  - LICENSE
+  - icon.png
+  - icon.jpg
