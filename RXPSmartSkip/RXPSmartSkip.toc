@@ -9,6 +9,7 @@
 ## X-Category: Quests & Leveling
 ## X-License: MIT
 ## X-Website: https://github.com/RelevantJesse/RXPSmartSkip
+## X-Curse-Project-ID: 1871245
 
 Core.lua
 Analyzer.lua
