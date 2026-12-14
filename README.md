@@ -33,6 +33,7 @@ Requires [RestedXP Guides](https://www.curseforge.com/wow/addons/restedxp-guide)
 - `/rxpskip` — Toggle the Advisor Drawer
 - `/rxpskip auto` — Toggle Auto-Skip mode
 - `/rxpskip express` — Toggle Outleveled Express Mode
+- `/rxpskip chains` — Toggle protection of 3+ quest chains (on by default)
 - `/rxpskip next` — Load the next guide in your category
 - `/rxpskip cards` — Toggle RXP step card color tinting
 - `/rxpskip dock` — Toggle docking to the RestedXP guide window

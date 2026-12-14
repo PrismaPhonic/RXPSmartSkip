@@ -616,7 +616,7 @@ function Analyzer.Analyze(peerCurve)
           local q = quests[qid]
           if q then
             local chainIds = TraceChain(qid)
-            if (#chainIds >= 3) or ESSENTIAL_QUEST_IDS[qid] or q.isClassOnly or MatchesEssentialKeyword(q.name) or charDB.keptQuests[qid] then
+            if (db.protectLongChains and #chainIds >= 3) or ESSENTIAL_QUEST_IDS[qid] or q.isClassOnly or MatchesEssentialKeyword(q.name) or charDB.keptQuests[qid] then
               isMandatory = true
               break
             end
@@ -686,7 +686,7 @@ function Analyzer.Analyze(peerCurve)
     local isSkipped = (charDB.skippedQuests[qid] ~= nil)
 
     local chainIds, followNames = TraceChain(qid)
-    local isLongChain = (#chainIds >= 3)
+    local isLongChain = db.protectLongChains and (#chainIds >= 3)
     local isShortChain = (#chainIds == 2)
     local bridgeTarget = bridgeQids[qid]
     if not bridgeTarget then

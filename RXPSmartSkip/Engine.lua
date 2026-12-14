@@ -561,6 +561,10 @@ SlashCmdList["RXPSMARTSKIP"] = function(msg)
     db.expressMode = not db.expressMode
     SS.Print("Outleveled Express Mode = " .. (db.expressMode and "|cffc084fcON|r (keeps only next-guide bridge quests & FPs)" or "|cff94a3b8OFF|r"))
     Engine.Refresh(db.autoSkip)
+  elseif cmd == "chains" then
+    db.protectLongChains = not db.protectLongChains
+    SS.Print("Protect 3+ quest chains = " .. (db.protectLongChains and "|cff4ade80ON|r" or "|cfffbbf24OFF|r"))
+    Engine.Refresh(db.autoSkip)
   elseif cmd == "next" or cmd == "nextguide" then
     Engine.LoadNextGuide()
   elseif cmd == "dock" then

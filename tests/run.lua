@@ -12,8 +12,9 @@ local WAILING_CAVERNS, RAZORFEN_KRAUL_QUESTS = 718, 1717
 local DUNGEONS = { [WAILING_CAVERNS] = { "Wailing Caverns" }, [491] = { "Razorfen Kraul", { RAZORFEN_KRAUL_QUESTS } } }
 
 -- Runs the analysis for `guide`, with `questDB` standing in for QuestieDB.
-local function Analyze(guide, questDB)
-  _G.RXPSmartSkipDB = nil
+-- `settings` overrides the addon's defaults.
+local function Analyze(guide, questDB, settings)
+  _G.RXPSmartSkipDB = { settings = settings }
   _G.RXPCData = { currentStep = 1 }
   _G.RXPGuides = _G.RXPGuides or {}
   _G.RXPGuides.currentGuide = guide
@@ -98,6 +99,11 @@ test("a three-quest chain linked only by prerequisites is protected", function()
   expect(IsSkipCandidate(snapshot, 1), false)
 end)
 
+test("a three-quest chain can be skipped when long-chain protection is turned off", function()
+  local snapshot = Analyze(GuideAccepting({ 1, 2, 3 }), { [2] = Requires(1), [3] = Requires(2) }, { protectLongChains = false })
+  expect(IsSkipCandidate(snapshot, 1), true)
+end)
+
 test("a chain that mixes both kinds of link is protected", function()
   -- The Forgotten Pools chain as QuestieDB records it: nothing leads on from
   -- Altered Beings (880); the link exists only as a prerequisite of quest 1489.
@@ -162,10 +168,10 @@ test("a dungeon's alternative zone IDs count as that dungeon", function()
   expect(IsSkipCandidate(snapshot, 1), false)
 end)
 
-test("a quest the next guide turns in is protected", function()
-  local thisGuide = GuideAccepting({ 1 })
+-- Runs the analysis for `thisGuide` when the next guide in the category turns in `questId`.
+local function AnalyzeWithNextGuideTurningIn(questId, thisGuide, questDB, settings)
   thisGuide.next = "Next Guide"
-  local nextGuide = { name = "Next Guide", steps = { { elements = { { tag = "turnin", questId = 1 } } } } }
+  local nextGuide = { name = "Next Guide", steps = { { elements = { { tag = "turnin", questId = questId } } } } }
 
   -- RestedXP resolves the next guide to a registry entry that has no steps yet;
   -- FetchGuide parses it and returns the parsed guide as a different table.
@@ -175,10 +181,32 @@ test("a quest the next guide turns in is protected", function()
     FetchGuide = function(_, entry) return entry == registryEntry and nextGuide or entry end,
   }
 
-  local snapshot = Analyze(thisGuide, {})
+  local snapshot = Analyze(thisGuide, questDB, settings)
   _G.RXPGuides = nil
+  return snapshot
+end
+
+test("a quest the next guide turns in is protected", function()
+  local snapshot = AnalyzeWithNextGuideTurningIn(1, GuideAccepting({ 1 }), {})
   expect(snapshot.quests[1].isBridgeQuest, true)
   expect(IsSkipCandidate(snapshot, 1), false)
+end)
+
+-- With long-chain protection turned off, a chain is still kept when it matters for another reason.
+local LONG_CHAINS_UNPROTECTED = { protectLongChains = false }
+
+test("with long-chain protection off, a chain the next guide continues is still protected", function()
+  local questDB = { [2] = Requires(1), [3] = Requires(2) }
+  local snapshot = AnalyzeWithNextGuideTurningIn(3, GuideAccepting({ 1, 2, 3 }), questDB, LONG_CHAINS_UNPROTECTED)
+  expect(IsSkipCandidate(snapshot, 1), false)
+  expect(IsSkipCandidate(snapshot, 2), false)
+end)
+
+test("with long-chain protection off, a chain ending in a dungeon is still protected", function()
+  local questDB = { [2] = Requires(1), [3] = { preQuestSingle = { 2 }, zoneOrSort = WAILING_CAVERNS } }
+  local snapshot = Analyze(GuideAccepting({ 1, 2, 3 }), questDB, LONG_CHAINS_UNPROTECTED)
+  expect(IsSkipCandidate(snapshot, 1), false)
+  expect(IsSkipCandidate(snapshot, 2), false)
 end)
 
 --------------------------------------------------------------------------------------------

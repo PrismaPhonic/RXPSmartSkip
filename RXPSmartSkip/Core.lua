@@ -14,6 +14,7 @@ local DEFAULTS = {
   aheadThreshold = 0.75,     -- Levels ahead (including rested projection) before suggesting skips
   outleveledThreshold = 2.0, -- Levels ahead (or above guide end level) to trigger Outleveled / Next-Guide check
   expressMode = false,       -- When outleveled, skip ALL local-only quests and keep only next-guide bridge/FP steps
+  protectLongChains = true,  -- Keep every quest that starts a chain of 3 or more quests
   restedWeight = 0.55,       -- 100% rested bar ~= +0.55 extra level from passive mob kills
   minDetourYards = 240,      -- Minimum detour distance from mandatory route to flag as off-route
   freeRadiusYards = 120,     -- Within this distance of a mandatory step = "basically free" -> keep!
