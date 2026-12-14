@@ -263,12 +263,11 @@ end
 function SS.GetQuestieDB()
   if questieDBCache then return questieDBCache end
   if questieChecked then return nil end
-  if type(_G.QuestieLoader) == "table" and type(_G.QuestieLoader.ImportModule) == "function" then
-    local ok, qdb = pcall(_G.QuestieLoader.ImportModule, _G.QuestieLoader, "QuestieDB")
-    if ok and type(qdb) == "table" and type(qdb.QueryQuestSingle) == "function" then
-      questieDBCache = qdb
-      return qdb
-    end
+  -- Standalone QuestieDB addon (contract 6); Quest.Get(qid, field) matches QueryQuestSingle
+  local lib = GetLibQuestieDB(6, ADDON_NAME)
+  if lib then
+    questieDBCache = { QueryQuestSingle = lib.Quest.Get }
+    return questieDBCache
   end
   questieChecked = true
   return nil

@@ -55,11 +55,13 @@ local function BuildNextGuideBridge(rxp, guide)
   local upcoming = {}
   local seenG = { [guide] = true }
   local cur = next1
-  for _ = 1, 2 do
+  for _ = 1, 3 do
     if not cur or seenG[cur] then break end
     seenG[cur] = true
     if not cur.steps and type(rxp.FetchGuide) == "function" then
-      pcall(rxp.FetchGuide, rxp, cur)
+      -- FetchGuide returns the parsed guide as a new table; `cur` itself never gains steps
+      local ok, parsed = pcall(rxp.FetchGuide, rxp, cur)
+      if ok and parsed then cur = parsed end
     end
     table.insert(upcoming, cur)
     if cur.next then
@@ -372,6 +374,7 @@ function Analyzer.Analyze(peerCurve)
   local referencedPrereqs = {}
   local requiredLabels = {}
   local guideChainNext = {} -- [qid] = nextQid from same-step turnin -> accept handoffs
+  local followUps = {}      -- [qid] = list of quests in this guide that require qid
 
   for idx = 1, totalSteps do
     local st = steps[idx]
@@ -549,6 +552,8 @@ function Analyzer.Analyze(peerCurve)
       for preId in pairs(pres) do
         if quests[preId] then
           quests[preId].chainFollowup = true
+          followUps[preId] = followUps[preId] or {}
+          table.insert(followUps[preId], qid)
         end
       end
     end
@@ -560,22 +565,33 @@ function Analyzer.Analyze(peerCurve)
     end
   end
 
-  -- Helper to trace follow-up chain IDs/names from any quest (QuestieDB + RXP handoffs)
-  local function TraceChain(startQid)
-    local ids = { startQid }
-    local followNames = {}
-    local seen = { [startQid] = true }
-    local cur = startQid
-    for _ = 1, 8 do
-      local nxt = guideChainNext[cur] or SS.GetQuestNextInChain(cur)
-      if not nxt or nxt <= 0 or seen[nxt] then break end
-      seen[nxt] = true
-      table.insert(ids, nxt)
-      local title = (quests[nxt] and quests[nxt].name) or SS.GetQuestTitle(nxt)
-      table.insert(followNames, title)
-      cur = nxt
+  -- Returns the longest chain that starts at `qid`: its quest IDs, then the names of all but the first.
+  local tracedChains = {} -- [qid] = { ids, names } once traced; false while it is being traced
+
+  local function TraceChain(qid)
+    local traced = tracedChains[qid]
+    if traced then return traced.ids, traced.names end
+    if traced == false then return {}, {} end -- the quest data loops back to a quest already on this path
+    tracedChains[qid] = false
+
+    local nextQuests = { guideChainNext[qid] or SS.GetQuestNextInChain(qid) }
+    for _, followUp in ipairs(followUps[qid] or {}) do table.insert(nextQuests, followUp) end
+    table.sort(nextQuests) -- so equally long branches are always tried in the same order
+
+    local longestBranch = {}
+    for _, nextQid in ipairs(nextQuests) do
+      local branch = TraceChain(nextQid)
+      if #branch > #longestBranch then longestBranch = branch end
     end
-    return ids, followNames
+
+    local ids, names = { qid }, {}
+    for i = 1, math.min(#longestBranch, 8) do
+      local followUp = longestBranch[i]
+      ids[i + 1] = followUp
+      names[i] = (quests[followUp] and quests[followUp].name) or SS.GetQuestTitle(followUp)
+    end
+    tracedChains[qid] = { ids = ids, names = names }
+    return ids, names
   end
 
   local function ChainHasEssential(chainIds)

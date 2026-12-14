@@ -5,6 +5,7 @@ move-folders:
 
 ignore:
   - .github
+  - tests
   - README.md
   - LICENSE
   - icon.png
