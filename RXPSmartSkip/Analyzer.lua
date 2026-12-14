@@ -14,21 +14,6 @@ local function CollectGuideQuestRefs(g)
 
   for idx, st in ipairs(g.steps) do
     if st and type(st.elements) == "table" then
-      -- Pre-scan step for vendor/buy hints so vendor purchases aren't misclassified as RNG mob-drop grinds
-      for _, el in ipairs(st.elements) do
-        if el then
-          local tag = el.tag
-          if tag == "buy" or tag == "vendor" then
-            sm.hasVendorOrBuy = true
-            break
-          end
-          local txt = type(el.text) == "string" and string.lower(el.text) or ""
-          if txt ~= "" and (txt:find("buy ", 1, true) or txt:find("purchase ", 1, true) or txt:find("from vendor", 1, true)) then
-            sm.hasVendorOrBuy = true
-            break
-          end
-        end
-      end
       for _, el in ipairs(st.elements) do
         local tag = el and el.tag
         local qid = el and el.questId and math.abs(tonumber(el.questId) or 0) or 0
