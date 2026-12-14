@@ -7,6 +7,10 @@
 
 local ADDON_DIR = "RXPSmartSkip/"
 
+-- QuestieDB's dungeon list, in its own format: [zoneId] = { name, alternativeZoneIds }
+local WAILING_CAVERNS, RAZORFEN_KRAUL_QUESTS = 718, 1717
+local DUNGEONS = { [WAILING_CAVERNS] = { "Wailing Caverns" }, [491] = { "Razorfen Kraul", { RAZORFEN_KRAUL_QUESTS } } }
+
 -- Runs the analysis for `guide`, with `questDB` standing in for QuestieDB.
 local function Analyze(guide, questDB)
   _G.RXPSmartSkipDB = nil
@@ -14,7 +18,17 @@ local function Analyze(guide, questDB)
   _G.RXPGuides = _G.RXPGuides or {}
   _G.RXPGuides.currentGuide = guide
   _G.GetLibQuestieDB = function()
-    return { Quest = { Get = function(qid, field) return questDB[qid] and questDB[qid][field] end } }
+    return {
+      Quest = {
+        Get = function(qid, field) return questDB[qid] and questDB[qid][field] end,
+        GetAllIds = function()
+          local ids = {}
+          for qid in pairs(questDB) do table.insert(ids, qid) end
+          return ids
+        end,
+      },
+      Support = { Get = function() return { private = { dungeons = DUNGEONS } } end },
+    }
   end
 
   local namespace = {}
@@ -119,6 +133,33 @@ test("a chain is followed for at most eight quests after the first", function()
   end
   local snapshot = Analyze(GuideAccepting(questIds), questDB)
   expect(#snapshot.currentStepInfo.chainIds, 9)
+end)
+
+test("a quest leading to a dungeon quest is protected, however far away the dungeon quest is", function()
+  -- Only the first quest is in the guide. The rest of the chain, ending in
+  -- Leaders of the Fang (914) inside Wailing Caverns, is known only to the database.
+  local questDB = {
+    [877] = Requires(870), [880] = Requires(877), [1489] = Requires(880), [1490] = Requires(1489),
+    [914] = { preQuestSingle = { 1490 }, zoneOrSort = WAILING_CAVERNS },
+  }
+  local snapshot = Analyze(GuideAccepting({ 870 }), questDB)
+  expect(IsSkipCandidate(snapshot, 870), false)
+  expect(snapshot.currentStepInfo.reasonText, "Kept: Leads to a dungeon quest")
+end)
+
+test("the same chain is skippable when it does not end in a dungeon", function()
+  local questDB = {
+    [877] = Requires(870), [880] = Requires(877), [1489] = Requires(880), [1490] = Requires(1489),
+    [914] = Requires(1490),
+  }
+  local snapshot = Analyze(GuideAccepting({ 870 }), questDB)
+  expect(IsSkipCandidate(snapshot, 870), true)
+end)
+
+test("a dungeon's alternative zone IDs count as that dungeon", function()
+  local questDB = { [2] = { preQuestSingle = { 1 }, zoneOrSort = RAZORFEN_KRAUL_QUESTS } }
+  local snapshot = Analyze(GuideAccepting({ 1 }), questDB)
+  expect(IsSkipCandidate(snapshot, 1), false)
 end)
 
 test("a quest the next guide turns in is protected", function()

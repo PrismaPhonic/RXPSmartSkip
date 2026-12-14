@@ -699,6 +699,7 @@ function Analyzer.Analyze(peerCurve)
     end
     local isBridgeQuest = (bridgeTarget ~= nil)
     local isHardEssential = ESSENTIAL_QUEST_IDS[qid] or q.isClassOnly or q.hasEssentialStep or MatchesEssentialKeyword(q.name) or ChainHasEssential(chainIds)
+      or SS.LeadsToDungeon(qid)
     local isEssential = isHardEssential or isBridgeQuest or ((not expressActive) and isLongChain)
     q.isEssential = isEssential
     q.isBridgeQuest = isBridgeQuest
@@ -1096,6 +1097,9 @@ function Analyzer.Analyze(peerCurve)
           table.insert(keepReasons, "Chain starter (" .. preview .. ")")
         elseif q.chainFollowup then
           table.insert(keepReasons, "Part of a quest chain")
+        end
+        if SS.LeadsToDungeon(primaryQid) then
+          table.insert(keepReasons, "Leads to a dungeon quest")
         end
         if ESSENTIAL_QUEST_IDS[primaryQid] then
           table.insert(keepReasons, "Cozy Sleeping Bag (+3% XP) chain")

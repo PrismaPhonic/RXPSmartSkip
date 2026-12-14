@@ -364,3 +364,35 @@ function SS.GetQuestPreQuests(qid)
   if next(out) == nil then return nil end
   return out
 end
+
+-- Finds every dungeon quest, then walks back through its prerequisites.
+-- QuestieDB's dungeon list also covers raids and battlegrounds.
+local function FindQuestsLeadingToDungeons()
+  local leadsToDungeon = {}
+  local lib = GetLibQuestieDB(6, ADDON_NAME)
+  if not lib then return leadsToDungeon end
+
+  local dungeonZones = {}
+  for zoneId, dungeon in pairs(lib.Support.Get("ZoneDB").private.dungeons) do
+    dungeonZones[zoneId] = true
+    for _, alternativeZoneId in ipairs(dungeon[2] or {}) do dungeonZones[alternativeZoneId] = true end
+  end
+
+  local function MarkWithPrerequisites(qid)
+    if leadsToDungeon[qid] then return end
+    leadsToDungeon[qid] = true
+    for prerequisite in pairs(SS.GetQuestPreQuests(qid) or {}) do MarkWithPrerequisites(prerequisite) end
+  end
+
+  for _, qid in ipairs(lib.Quest.GetAllIds()) do
+    if dungeonZones[lib.Quest.Get(qid, "zoneOrSort")] then MarkWithPrerequisites(qid) end
+  end
+  return leadsToDungeon
+end
+
+local questsLeadingToDungeons = nil -- built on first use, once per session
+
+function SS.LeadsToDungeon(qid)
+  questsLeadingToDungeons = questsLeadingToDungeons or FindQuestsLeadingToDungeons()
+  return questsLeadingToDungeons[qid] == true
+end
