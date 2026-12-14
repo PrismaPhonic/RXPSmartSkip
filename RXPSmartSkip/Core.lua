@@ -5,7 +5,7 @@ NS.SS = SS
 _G.RXPSmartSkip = SS
 
 SS.ADDON_NAME = ADDON_NAME
-SS.VERSION = "1.0.3"
+SS.VERSION = "1.0.4"
 SS.PREFIX = "RXPSS1"
 
 local DEFAULTS = {
@@ -36,7 +36,14 @@ function SS.Print(msg)
 end
 
 function SS.GetCharKey()
-  local name = (type(UnitName) == "function" and UnitName("player")) or "Player"
+  local guid = (type(UnitGUID) == "function" and UnitGUID("player")) or ""
+  if type(guid) == "string" and guid ~= "" then
+    return guid
+  end
+  local name = SS.GetSelfFullName()
+  if not name or name == "" then
+    name = (type(UnitName) == "function" and UnitName("player")) or "Player"
+  end
   local realm = (type(GetRealmName) == "function" and GetRealmName()) or ""
   return tostring(name) .. "-" .. tostring(realm)
 end
@@ -94,6 +101,10 @@ function SS.EnsureDB()
     RXPSmartSkipDB.chars[ck] = { skippedQuests = {}, keptQuests = {} }
   end
   local ch = RXPSmartSkipDB.chars[ck]
+  local fullName = SS.GetSelfFullName()
+  if fullName and fullName ~= "" then
+    ch.charName = fullName
+  end
   if type(ch.skippedQuests) ~= "table" then ch.skippedQuests = {} end
   if type(ch.keptQuests) ~= "table" then ch.keptQuests = {} end
 

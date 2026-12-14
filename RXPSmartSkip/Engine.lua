@@ -470,6 +470,18 @@ ev:SetScript("OnEvent", function(_, event, ...)
     Engine.ScheduleRefresh(0.8, false)
   elseif event == "CHAT_MSG_ADDON" then
     HandleAddonMessage(...)
+  elseif event == "QUEST_ACCEPTED" then
+    local a1, a2 = ...
+    local qid = tonumber(a2) or tonumber(a1)
+    if qid and qid > 0 then
+      local _, charDB = SS.EnsureDB()
+      if charDB.skippedQuests[qid] then
+        local oldName = charDB.skippedQuests[qid].name
+        charDB.skippedQuests[qid] = nil
+        SS.Print("Accepted |cff4ade80" .. tostring(oldName or SS.GetQuestTitle(qid)) .. "|r — removed from skipped list.")
+      end
+    end
+    Engine.ScheduleRefresh(DEBOUNCE_SECONDS, false)
   elseif event == "GROUP_ROSTER_UPDATE" then
     if not IsInPartyNotRaid() then
       peerCurve = nil
