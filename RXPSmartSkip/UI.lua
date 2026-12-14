@@ -80,13 +80,24 @@ local function GetRXPAnchorFrame()
   if rxp and rxp.v2 and type(rxp.v2.IsEnabled) == "function" and rxp.v2:IsEnabled() then
     if type(rxp.v2.GetGuideWindowAnchorFrame) == "function" then
       local v2f = rxp.v2:GetGuideWindowAnchorFrame()
-      if v2f then return v2f end
+      if v2f then return v2f, true, 0 end
     end
     if _G.RXPV2GuideWindow and _G.RXPV2GuideWindow.frame then
-      return _G.RXPV2GuideWindow.frame
+      return _G.RXPV2GuideWindow.frame, true, 0
     end
   end
-  return _G.RXPFrame
+  local legacy = _G.RXPFrame
+  if not legacy then return nil, false, 0 end
+  -- In RXP V1, if active steps are anchored BELOW RXPFrame, dock below CurrentStepFrame so we don't overlap them!
+  local csf = legacy.CurrentStepFrame
+  if csf and csf.anchor == "BOTTOM" and csf:IsShown() and (csf:GetHeight() or 0) > 4 then
+    return csf, false, 0
+  end
+  -- Otherwise dock flush with V1's Footer/BottomFrame (which have 3px horizontal inset inside RXPFrame)
+  if legacy.Footer and legacy.Footer:IsShown() then
+    return legacy.Footer, false, 0
+  end
+  return legacy, false, 3
 end
 
 local ApplyPosition
@@ -117,19 +128,29 @@ ApplyPosition = function()
   if catDivider then catDivider:SetShown(showCat) end
 
   barFrame:ClearAllPoints()
-  local rxpFrame = GetRXPAnchorFrame()
-  EnsureAnchorHooked(rxpFrame)
+  local rxpAnchor, isV2, hInset = GetRXPAnchorFrame()
+  local rootRXP = isV2 and rxpAnchor or _G.RXPFrame
+  EnsureAnchorHooked(rootRXP)
+  EnsureAnchorHooked(rxpAnchor)
+
   if db.docked then
-    if rxpFrame and rxpFrame:IsShown() then
-      local anchor = IsDualBoxBarVisible() and _G.RXPDualBoxSyncBar or rxpFrame
-      barFrame:SetPoint("TOPLEFT", anchor, "BOTTOMLEFT", 0, -3)
-      barFrame:SetPoint("TOPRIGHT", anchor, "BOTTOMRIGHT", 0, -3)
+    if rxpAnchor and rxpAnchor:IsShown() and (not rootRXP or rootRXP:IsShown()) then
+      local dualBar = IsDualBoxBarVisible() and _G.RXPDualBoxSyncBar or nil
+      local anchor = dualBar or rxpAnchor
+      local inset = dualBar and 0 or (hInset or 0)
+      local targetScale = (rootRXP and rootRXP.GetScale and rootRXP:GetScale()) or 1
+      if barFrame:GetScale() ~= targetScale then
+        barFrame:SetScale(targetScale)
+      end
+      barFrame:SetPoint("TOPLEFT", anchor, "BOTTOMLEFT", inset, -3)
+      barFrame:SetPoint("TOPRIGHT", anchor, "BOTTOMRIGHT", -inset, -3)
     else
       barFrame:Hide()
       if drawerFrame then drawerFrame:Hide() end
       return
     end
   else
+    if barFrame:GetScale() ~= 1 then barFrame:SetScale(1) end
     barFrame:SetWidth(295)
     local p = db.pos or { point = "TOP", relativePoint = "TOP", x = 0, y = -160 }
     barFrame:SetPoint(p.point or "TOP", UIParent, p.relativePoint or "TOP", p.x or 0, p.y or -160)
@@ -137,7 +158,7 @@ ApplyPosition = function()
 
   if drawerFrame then
     drawerFrame:ClearAllPoints()
-    local bottom = barFrame:GetBottom() or 300
+    local bottom = (barFrame:GetBottom() or 300) * (barFrame:GetEffectiveScale() or 1) / (UIParent:GetEffectiveScale() or 1)
     if bottom < 260 then
       drawerFrame:SetPoint("BOTTOMLEFT", barFrame, "TOPLEFT", 0, 4)
     else
@@ -145,6 +166,8 @@ ApplyPosition = function()
     end
   end
 end
+
+UI.ApplyPosition = ApplyPosition
 
 local function AcquireDrawerRow(idx)
   local row = drawerRows[idx]
@@ -946,21 +969,78 @@ function UI.ApplyCardHighlights(snap)
       end
     end
   else
-    -- Classic RXP V1 fallback
-    local pool = rxp.RXPFrame and rxp.RXPFrame.CurrentStepFrame and rxp.RXPFrame.CurrentStepFrame.framePool
-    local defBg = rxp.colors and rxp.colors.background or { 0.08, 0.08, 0.14, 0.9 }
+    -- Classic RXP V1 support: active/sticky step cards + scrollable step list cards!
+    local rxpFrame = rxp.RXPFrame
+    local defBg = (rxp.colors and rxp.colors.background) or { 0.08, 0.08, 0.14, 0.9 }
+    local defListBg = (rxp.colors and rxp.colors.bottomFrameBG) or { 0.07, 0.07, 0.12, 0.85 }
+    local defTitle = (rxp.activeTheme and rxp.activeTheme.textColor) or { 1, 1, 1, 1 }
+
+    local pool = rxpFrame and rxpFrame.CurrentStepFrame and rxpFrame.CurrentStepFrame.framePool
     if type(pool) == "table" then
       for _, sf in ipairs(pool) do
         if sf and sf.SetBackdropColor then
-          local stepIdx = sf.step and sf.step.index
+          local stepIdx = (sf.step and sf.step.index) or sf.index
           local state = ClassifyCardState(snap, stepIdx, nil)
           local style = state and CARD_STYLES[state] or nil
           if style then
             sf:SetBackdropColor(style.bg[1], style.bg[2], style.bg[3], style.bg[4])
+            if sf.SetBackdropBorderColor then
+              sf:SetBackdropBorderColor(style.border[1], style.border[2], style.border[3], style.border[4])
+            end
+            if sf.number and sf.number.SetBackdropColor then
+              sf.number:SetBackdropColor(style.bg[1], style.bg[2], style.bg[3], style.bg[4])
+              if sf.number.SetBackdropBorderColor then
+                sf.number:SetBackdropBorderColor(style.border[1], style.border[2], style.border[3], style.border[4])
+              end
+              if sf.number.text then
+                sf.number.text:SetTextColor(style.title[1], style.title[2], style.title[3], style.title[4])
+              end
+            end
             sf._ssTinted = true
           elseif sf._ssTinted then
             sf:SetBackdropColor(defBg[1], defBg[2], defBg[3], defBg[4] or 0.9)
+            if sf.SetBackdropBorderColor then
+              sf:SetBackdropBorderColor(1, 1, 1, 1)
+            end
+            if sf.number and sf.number.SetBackdropColor then
+              sf.number:SetBackdropColor(defBg[1], defBg[2], defBg[3], defBg[4] or 0.9)
+              if sf.number.SetBackdropBorderColor then
+                sf.number:SetBackdropBorderColor(1, 1, 1, 1)
+              end
+              if sf.number.text then
+                sf.number.text:SetTextColor(defTitle[1], defTitle[2], defTitle[3], defTitle[4] or 1)
+              end
+            end
             sf._ssTinted = nil
+          end
+        end
+      end
+    end
+
+    local scrollPool = rxpFrame and rxpFrame.ScrollChild and rxpFrame.ScrollChild.framePool
+    if type(scrollPool) == "table" then
+      for _, lf in ipairs(scrollPool) do
+        if lf and lf.SetBackdropColor then
+          local stepIdx = (lf.step and lf.step.index) or lf.index
+          local state = ClassifyCardState(snap, stepIdx, nil)
+          local style = state and CARD_STYLES[state] or nil
+          if style then
+            lf._ssStyle = style
+            lf:SetBackdropColor(style.bg[1], style.bg[2], style.bg[3], style.bg[4])
+            lf._ssTinted = true
+            if not lf._ssLeaveHooked and type(lf.HookScript) == "function" then
+              lf._ssLeaveHooked = true
+              lf:HookScript("OnLeave", function(self)
+                if self._ssStyle then
+                  local st = self._ssStyle
+                  self:SetBackdropColor(st.bg[1], st.bg[2], st.bg[3], st.bg[4])
+                end
+              end)
+            end
+          elseif lf._ssTinted then
+            lf._ssStyle = nil
+            lf:SetBackdropColor(defListBg[1], defListBg[2], defListBg[3], defListBg[4] or 0.85)
+            lf._ssTinted = nil
           end
         end
       end
@@ -1085,7 +1165,9 @@ function UI.Update(snap)
       mainText:SetText(string.format("|cfffbbf24%.1f Lv Behind|r", snap.effectiveAhead or 0))
     end
 
-    if (snap.restedPct or 0) >= 10 then
+    local barW = barFrame:GetWidth() or 295
+    local compactBar = (barW > 0 and barW < 252)
+    if (snap.restedPct or 0) >= 10 and not compactBar then
       restedBadge:SetText(string.format("|cff38bdf8R:%d%%|r", snap.restedPct))
     else
       restedBadge:SetText("")

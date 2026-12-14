@@ -12,6 +12,7 @@ local lastSnap = nil
 local peerCurve = nil
 local lastPeerAt = 0
 local hookedRXP = false
+local hookedV1 = false
 local hookedV2Active = false
 local hookedV2List = false
 local origSetStep = nil
@@ -322,13 +323,15 @@ function Engine.ScheduleRefresh(delay, tryAutoAdvance)
 end
 
 local function ScheduleCardTint()
-  if not (SS.UI and SS.UI.ApplyCardHighlights) then return end
+  if not SS.UI then return end
   if C_Timer and C_Timer.After then
     C_Timer.After(0, function()
-      SS.UI.ApplyCardHighlights(lastSnap)
+      if SS.UI.ApplyPosition then SS.UI.ApplyPosition() end
+      if SS.UI.ApplyCardHighlights then SS.UI.ApplyCardHighlights(lastSnap) end
     end)
   else
-    SS.UI.ApplyCardHighlights(lastSnap)
+    if SS.UI.ApplyPosition then SS.UI.ApplyPosition() end
+    if SS.UI.ApplyCardHighlights then SS.UI.ApplyCardHighlights(lastSnap) end
   end
 end
 
@@ -349,6 +352,28 @@ local function HookRXP()
     end
   end
 
+  if not hookedV1 and rxp.RXPFrame then
+    hookedV1 = true
+    if type(rxp.UpdateTheme) == "function" then
+      hooksecurefunc(rxp, "UpdateTheme", ScheduleCardTint)
+    end
+    if type(rxp.LoadGuide) == "function" then
+      hooksecurefunc(rxp, "LoadGuide", function()
+        Engine.ScheduleRefresh(0.25, false)
+        ScheduleCardTint()
+      end)
+    end
+    if type(rxp.RXPFrame.SetStepFrameAnchor) == "function" then
+      hooksecurefunc(rxp.RXPFrame, "SetStepFrameAnchor", ScheduleCardTint)
+    end
+    if rxp.RXPFrame.BottomFrame and type(rxp.RXPFrame.BottomFrame.UpdateFrame) == "function" then
+      hooksecurefunc(rxp.RXPFrame.BottomFrame, "UpdateFrame", ScheduleCardTint)
+    end
+    if rxp.RXPFrame.CurrentStepFrame and type(rxp.RXPFrame.CurrentStepFrame.UpdateText) == "function" then
+      hooksecurefunc(rxp.RXPFrame.CurrentStepFrame, "UpdateText", ScheduleCardTint)
+    end
+  end
+
   if rxp.v2 and not hookedV2Active then
     hookedV2Active = true
     if type(rxp.v2.UpdateActiveStepsFrame) == "function" then
@@ -359,8 +384,8 @@ local function HookRXP()
     end
   end
 
-  if rxp.v2 and not hookedV2List and type(rxp.v2.GetGuideWindow) == "function" then
-    local gw = rxp.v2:GetGuideWindow()
+  if rxp.v2 and type(rxp.v2.IsEnabled) == "function" and rxp.v2:IsEnabled() and not hookedV2List then
+    local gw = (rxp.v2.state and rxp.v2.state.guideWindow) or nil
     if gw and gw.guideSteps and type(gw.guideSteps.SetRows) == "function" then
       hookedV2List = true
       hooksecurefunc(gw.guideSteps, "SetRows", ScheduleCardTint)
