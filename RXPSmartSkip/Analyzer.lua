@@ -14,6 +14,21 @@ local function CollectGuideQuestRefs(g)
 
   for idx, st in ipairs(g.steps) do
     if st and type(st.elements) == "table" then
+      -- Pre-scan step for vendor/buy hints so vendor purchases aren't misclassified as RNG mob-drop grinds
+      for _, el in ipairs(st.elements) do
+        if el then
+          local tag = el.tag
+          if tag == "buy" or tag == "vendor" then
+            sm.hasVendorOrBuy = true
+            break
+          end
+          local txt = type(el.text) == "string" and string.lower(el.text) or ""
+          if txt ~= "" and (txt:find("buy ", 1, true) or txt:find("purchase ", 1, true) or txt:find("from vendor", 1, true)) then
+            sm.hasVendorOrBuy = true
+            break
+          end
+        end
+      end
       for _, el in ipairs(st.elements) do
         local tag = el and el.tag
         local qid = el and el.questId and math.abs(tonumber(el.questId) or 0) or 0
@@ -388,6 +403,7 @@ function Analyzer.Analyze(peerCurve)
       hasComplete = false,
       hasTurnin = false,
       hasCollect = false,
+      hasVendorOrBuy = false,
       acceptQids = {},
       acceptSet = {},
       completeQids = {},
@@ -395,6 +411,21 @@ function Analyzer.Analyze(peerCurve)
     }
 
     if st and type(st.elements) == "table" then
+      -- Pre-scan step for vendor/buy hints so vendor purchases aren't misclassified as RNG mob-drop grinds
+      for _, el in ipairs(st.elements) do
+        if el then
+          local tag = el.tag
+          if tag == "buy" or tag == "vendor" then
+            sm.hasVendorOrBuy = true
+            break
+          end
+          local txt = type(el.text) == "string" and string.lower(el.text) or ""
+          if txt ~= "" and (txt:find("buy ", 1, true) or txt:find("purchase ", 1, true) or txt:find("from vendor", 1, true)) then
+            sm.hasVendorOrBuy = true
+            break
+          end
+        end
+      end
       for _, el in ipairs(st.elements) do
         if el and el.tag then
           if ESSENTIAL_STEP_TAGS[el.tag] then
@@ -431,6 +462,8 @@ function Analyzer.Analyze(peerCurve)
                 isOptional = false,
                 isLoop = false,
                 isCollect = false,
+                isVendorCollect = false,
+                hasCombatComplete = false,
                 isClassOnly = false,
                 hasEssentialStep = false,
                 sharedWithOtherQuest = false,
@@ -464,11 +497,16 @@ function Analyzer.Analyze(peerCurve)
               if not q.acceptStep or idx < q.acceptStep then q.acceptStep = idx end
             elseif el.tag == "complete" then
               sm.hasComplete = true
+              q.hasCombatComplete = true
               table.insert(sm.completeQids, qid)
               table.insert(q.completeSteps, idx)
             elseif el.tag == "collect" then
               sm.hasCollect = true
-              q.isCollect = true
+              if sm.hasVendorOrBuy then
+                q.isVendorCollect = true
+              else
+                q.isCollect = true
+              end
               table.insert(q.completeSteps, idx)
             elseif el.tag == "turnin" then
               sm.hasTurnin = true
@@ -700,13 +738,20 @@ function Analyzer.Analyze(peerCurve)
         end
       end
 
+      -- Quick freebie check: instant accept+turnin (e.g. vendor-buy turn-in like Fishin' Time) or zero-combat delivery right along the route
+      local isInstantTurnin = (q.acceptStep ~= nil and q.turninStep ~= nil and q.acceptStep == q.turninStep)
+      local isEasyFreebie = (not expressActive) and (not q.hasCombatComplete) and (not q.isCollect) and (not q.isLoop)
+        and (isInstantTurnin or q.isVendorCollect or #q.completeSteps == 0)
+        and ((not evaluatedAnyGoto) or maxDetour <= 200)
+      q.isEasyFreebie = isEasyFreebie
+
       -- "Basically free" overlap check: bundled with another quest or zero detour (unless #optional, #loop grind, or Express Mode)
       local isFreeOverlap = (not expressActive) and (not q.isOptional) and (not q.isLoop) and (hasSharedComplete or (evaluatedAnyGoto and maxDetour <= freeRadius))
       q.isFreeOverlap = isFreeOverlap
-      q.isAlongWayBonus = isFreeOverlap and (not isEssential) and (not readyToTurnIn) and (not isKept)
+      q.isAlongWayBonus = isFreeOverlap and (not isEasyFreebie) and (not isEssential) and (not readyToTurnIn) and (not isKept)
       q.computedDetour = math.floor(maxDetour + 0.5)
 
-      if not isFreeOverlap then
+      if not isFreeOverlap and not isEasyFreebie then
         local score = 0
         local reasons = {}
 
@@ -1038,7 +1083,9 @@ function Analyzer.Analyze(peerCurve)
         elseif q.hasEssentialStep or MatchesEssentialKeyword(q.name) then
           table.insert(keepReasons, "Essential / utility step")
         end
-        if q.isFreeOverlap then
+        if q.isEasyFreebie then
+          table.insert(keepReasons, "Quick freebie XP (no combat / instant turn-in)")
+        elseif q.isFreeOverlap then
           table.insert(keepReasons, "Zero-detour overlap")
         end
         if isOnQuest then

@@ -638,7 +638,7 @@ function UI.Create()
 
   -- Expandable Advisor Drawer
   drawerFrame = CreateFrame("Frame", "RXPSmartSkipDrawer", UIParent, "BackdropTemplate")
-  drawerFrame:SetSize(392, 330)
+  drawerFrame:SetSize(392, 354)
   drawerFrame:SetFrameStrata("DIALOG")
   drawerFrame:SetClampedToScreen(true)
   drawerFrame:EnableMouse(true)
@@ -709,7 +709,7 @@ function UI.Create()
 
   listBoxFrame = CreateFrame("Frame", nil, drawerFrame, "BackdropTemplate")
   listBoxFrame:SetPoint("TOPLEFT", 8, -88)
-  listBoxFrame:SetPoint("BOTTOMRIGHT", -8, 32)
+  listBoxFrame:SetPoint("BOTTOMRIGHT", -8, 54)
   ApplyBox(listBoxFrame, { 0.04, 0.05, 0.08, 0.94 }, C.border)
 
   local scroll = CreateFrame("ScrollFrame", nil, listBoxFrame, "UIPanelScrollFrameTemplate")
@@ -727,12 +727,70 @@ function UI.Create()
   drawerEmpty:SetJustifyH("CENTER")
   drawerEmpty:SetTextColor(C.muted[1], C.muted[2], C.muted[3], 1)
 
+  -- Visual Card Color Legend strip above footer buttons
+  local legendRow = CreateFrame("Frame", nil, drawerFrame, "BackdropTemplate")
+  legendRow:SetPoint("BOTTOMLEFT", 8, 30)
+  legendRow:SetPoint("BOTTOMRIGHT", -8, 30)
+  legendRow:SetHeight(20)
+  ApplyBox(legendRow, { 0.05, 0.07, 0.11, 0.92 }, { 0.18, 0.23, 0.32, 0.9 })
+
+  local LEGEND_ITEMS = {
+    { label = "Core",      bg = { 0.10, 0.11, 0.22, 1 }, bd = { 0.55, 0.62, 0.85, 1 }, desc = "Core route / quest chain — do normally." },
+    { label = "Along Way", bg = { 0.06, 0.28, 0.30, 1 }, bd = { 0.26, 0.92, 0.95, 1 }, desc = "Overlaps your route — finish if convenient, don't detour for it." },
+    { label = "Skip?",     bg = { 0.28, 0.19, 0.04, 1 }, bd = { 1.00, 0.78, 0.22, 1 }, desc = "Skip candidate when ahead — click Skip -> on the bar (or toggle Auto-Skip)." },
+    { label = "Missing",   bg = { 0.25, 0.07, 0.09, 1 }, bd = { 0.95, 0.34, 0.38, 1 }, desc = "Quest missing from log (or prerequisite missing) — safe to skip." },
+    { label = "Skipped",   bg = { 0.07, 0.18, 0.12, 1 }, bd = { 0.28, 0.76, 0.46, 1 }, desc = "Marked skipped by SmartSkip (auto-advances past it)." },
+  }
+  local lx = 6
+  for _, item in ipairs(LEGEND_ITEMS) do
+    local entry = CreateFrame("Frame", nil, legendRow)
+    entry:SetHeight(16)
+    entry:SetPoint("LEFT", lx, 0)
+    entry:EnableMouse(true)
+
+    local sw = CreateFrame("Frame", nil, entry, "BackdropTemplate")
+    sw:SetSize(10, 10)
+    sw:SetPoint("LEFT", 0, 0)
+    ApplyBox(sw, item.bg, item.bd)
+
+    local lbl = entry:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    lbl:SetPoint("LEFT", sw, "RIGHT", 4, 0)
+    lbl:SetText(item.label)
+    lbl:SetTextColor(item.bd[1], item.bd[2], item.bd[3], 1)
+
+    local ew = math.ceil((lbl:GetStringWidth() or 36) + 16)
+    entry:SetWidth(ew)
+    lx = lx + ew + 8
+
+    entry:SetScript("OnEnter", function(self)
+      GameTooltip:SetOwner(self, "ANCHOR_TOP")
+      GameTooltip:ClearLines()
+      GameTooltip:AddLine("Card Color: " .. item.label, item.bd[1], item.bd[2], item.bd[3])
+      GameTooltip:AddLine(item.desc, 0.9, 0.9, 0.9, true)
+      GameTooltip:Show()
+    end)
+    entry:SetScript("OnLeave", function() GameTooltip:Hide() end)
+  end
+
   -- Footer Controls
   btnAuto = CreateMiniBtn(drawerFrame, 70, 20, "Auto: Off")
   btnAuto:SetPoint("BOTTOMLEFT", 8, 6)
   btnAuto:SetScript("OnClick", function()
     SS.db.autoSkip = not SS.db.autoSkip
     SS.Engine.Refresh(SS.db.autoSkip)
+  end)
+  btnAuto:SetScript("OnEnter", function(self)
+    ApplyBox(self, self._hover, self._border)
+    GameTooltip:SetOwner(self, "ANCHOR_TOP")
+    GameTooltip:AddLine(SS.db.autoSkip and "Auto-Skip: ON" or "Mode: Advisor (Manual)", 0.38, 0.78, 0.98)
+    GameTooltip:AddLine(SS.db.autoSkip
+      and "Automatically skips recommended detour/optional quests when ahead."
+      or "Keeps quests by default and highlights skip candidates so you decide. Click to enable Auto-Skip.", 0.9, 0.9, 0.9, true)
+    GameTooltip:Show()
+  end)
+  btnAuto:SetScript("OnLeave", function(self)
+    ApplyBox(self, self._bg, self._border)
+    GameTooltip:Hide()
   end)
 
   local THRESHOLDS = { 0.50, 0.75, 1.00, 1.50 }
@@ -794,28 +852,129 @@ local CARD_STYLES = {
     bg = { 0.28, 0.19, 0.04, 0.95 },
     border = { 1.00, 0.78, 0.22, 1.00 },
     title = { 1.00, 0.88, 0.42, 1.00 },
+    badge = "SKIP?",
+    badgeBg = { 0.34, 0.22, 0.04, 0.96 },
+    tipTitle = "Skip Candidate",
+    tipDesc = "You're ahead of the guide — safe to skip to save time.",
   },
   skip_opt = {
     bg = { 0.19, 0.15, 0.08, 0.95 },
     border = { 0.74, 0.58, 0.26, 0.95 },
     title = { 0.96, 0.80, 0.42, 1.00 },
+    badge = "OPTIONAL",
+    badgeBg = { 0.24, 0.18, 0.07, 0.96 },
+    tipTitle = "Optional Side Quest",
+    tipDesc = "Safe to skip once you're ahead of the guide curve.",
   },
   along_way = {
     bg = { 0.06, 0.28, 0.30, 0.95 },
     border = { 0.26, 0.92, 0.95, 1.00 },
     title = { 0.55, 0.98, 1.00, 1.00 },
+    badge = "ALONG WAY",
+    badgeBg = { 0.05, 0.30, 0.34, 0.96 },
+    tipTitle = "Along the Way (Bonus)",
+    tipDesc = "Overlaps your route — finish if convenient, don't go out of your way.",
   },
   orphan = {
     bg = { 0.25, 0.07, 0.09, 0.95 },
     border = { 0.95, 0.34, 0.38, 1.00 },
     title = { 1.00, 0.58, 0.60, 1.00 },
+    badge = "MISSING",
+    badgeBg = { 0.32, 0.07, 0.09, 0.96 },
+    tipTitle = "Missing Quest",
+    tipDesc = "Quest is not in your log (or prerequisite missing) — safe to skip.",
   },
   skipped = {
     bg = { 0.07, 0.18, 0.12, 0.94 },
     border = { 0.28, 0.76, 0.46, 0.95 },
     title = { 0.35, 0.92, 0.56, 1.00 },
+    badge = "SKIPPED",
+    badgeBg = { 0.06, 0.24, 0.13, 0.96 },
+    tipTitle = "Skipped",
+    tipDesc = "Marked skipped by SmartSkip (auto-advances past this step).",
   },
 }
+
+local function BuildCardBadgeDetail(snap, stepIdx, state)
+  if not snap or not stepIdx then return nil end
+  if state == "orphan" and snap.orphanSteps and snap.orphanSteps[stepIdx] then
+    local o = snap.orphanSteps[stepIdx]
+    return string.format("%s — %s", tostring(o.name or "Quest"), tostring(o.reasonText or "not in quest log"))
+  end
+  local sm = snap.stepMeta and snap.stepMeta[stepIdx]
+  if sm and type(sm.qids) == "table" then
+    for _, qid in ipairs(sm.qids) do
+      if (state == "skip_ahead" or state == "skip_opt") and snap.candidateByQid and snap.candidateByQid[qid] then
+        local c = snap.candidateByQid[qid]
+        return string.format("%s — %s", tostring(c.name or "Quest"), tostring(c.reasonText or "optional detour"))
+      end
+      if state == "skipped" and SS.charDB and SS.charDB.skippedQuests and SS.charDB.skippedQuests[qid] then
+        local sk = SS.charDB.skippedQuests[qid]
+        return string.format("%s (%s)", tostring(sk.name or "Quest"), tostring(sk.reason or "skipped"))
+      end
+      if state == "along_way" and snap.quests and snap.quests[qid] then
+        local q = snap.quests[qid]
+        if q.isAlmostDone and q.progress then
+          return string.format("%s — Almost done (%d/%d)", tostring(q.name), q.progress.fulfilled, q.progress.required)
+        end
+        return tostring(q.name) .. " — overlaps your main route"
+      end
+    end
+  end
+  return nil
+end
+
+local function UpdateCardBadge(parentFrame, state, style, detail, xOff, yOff)
+  if not parentFrame then return end
+  local badge = parentFrame._ssBadge
+  if not style or not style.badge then
+    if badge then badge:Hide() end
+    return
+  end
+  if not badge then
+    badge = CreateFrame("Frame", nil, parentFrame, "BackdropTemplate")
+    badge:SetHeight(13)
+    badge:EnableMouse(true)
+    badge.lbl = badge:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    badge.lbl:SetPoint("CENTER", 0, 0)
+    local fontFile, _, fontFlags = badge.lbl:GetFont()
+    if fontFile then
+      badge.lbl:SetFont(fontFile, 9, fontFlags or "OUTLINE")
+    end
+    badge:SetScript("OnEnter", function(self)
+      local st = self._style
+      if not st then return end
+      GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+      GameTooltip:ClearLines()
+      GameTooltip:AddLine("RXP SmartSkip: " .. tostring(st.tipTitle or st.badge), st.title[1], st.title[2], st.title[3])
+      if self._detail and self._detail ~= "" then
+        GameTooltip:AddLine(self._detail, 1, 1, 1, true)
+      end
+      if st.tipDesc then
+        GameTooltip:AddLine(st.tipDesc, 0.78, 0.84, 0.92, true)
+      end
+      if self._state == "skip_ahead" or self._state == "skip_opt" or self._state == "orphan" then
+        GameTooltip:AddLine(SS.db and SS.db.autoSkip
+          and "Auto-Skip is ON (will skip automatically)."
+          or "Advisor Mode: click Skip -> on the SmartSkip bar to skip, or right-click the bar for Auto-Skip.", 0.55, 0.75, 0.95, true)
+      end
+      GameTooltip:Show()
+    end)
+    badge:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    parentFrame._ssBadge = badge
+  end
+  badge._state = state
+  badge._style = style
+  badge._detail = detail
+  ApplyBox(badge, style.badgeBg or style.bg, style.border)
+  badge.lbl:SetText(style.badge)
+  badge.lbl:SetTextColor(style.title[1], style.title[2], style.title[3], 1)
+  badge:SetWidth(math.ceil((badge.lbl:GetStringWidth() or 34) + 8))
+  badge:ClearAllPoints()
+  badge:SetPoint("TOPRIGHT", parentFrame, "TOPRIGHT", xOff or -4, yOff or -3)
+  badge:SetFrameLevel((parentFrame:GetFrameLevel() or 1) + 4)
+  badge:Show()
+end
 
 local function SetTexGroupColor(group, col)
   if not group or type(group.textures) ~= "table" or not col then return end
@@ -930,6 +1089,7 @@ function UI.ApplyCardHighlights(snap)
             if stepItem.titletext then
               stepItem.titletext:SetTextColor(style.title[1], style.title[2], style.title[3], style.title[4])
             end
+            UpdateCardBadge(stepItem.card, state, style, BuildCardBadgeDetail(snap, stepIdx, state), -5, -4)
             stepItem._ssTinted = true
           elseif stepItem._ssTinted then
             SetTexGroupColor(stepItem.card.rxpBackground, defaultBg)
@@ -941,7 +1101,10 @@ function UI.ApplyCardHighlights(snap)
             if stepItem.titletext then
               stepItem.titletext:SetTextColor(defaultTitle[1], defaultTitle[2], defaultTitle[3], defaultTitle[4] or 1)
             end
+            UpdateCardBadge(stepItem.card, nil, nil, nil)
             stepItem._ssTinted = nil
+          else
+            UpdateCardBadge(stepItem.card, nil, nil, nil)
           end
         end
       end
@@ -959,11 +1122,15 @@ function UI.ApplyCardHighlights(snap)
           if style then
             SetTexGroupColor(item.frame.rxpBackground, style.bg)
             SetTexGroupColor(item.frame.rxpBorder, style.border)
+            UpdateCardBadge(item.frame, state, style, BuildCardBadgeDetail(snap, stepIdx, state), -4, -3)
             item._ssTinted = true
           elseif item._ssTinted then
             SetTexGroupColor(item.frame.rxpBackground, defaultBg)
             SetTexGroupColor(item.frame.rxpBorder, defaultBorder)
+            UpdateCardBadge(item.frame, nil, nil, nil)
             item._ssTinted = nil
+          else
+            UpdateCardBadge(item.frame, nil, nil, nil)
           end
         end
       end
@@ -996,6 +1163,7 @@ function UI.ApplyCardHighlights(snap)
                 sf.number.text:SetTextColor(style.title[1], style.title[2], style.title[3], style.title[4])
               end
             end
+            UpdateCardBadge(sf, state, style, BuildCardBadgeDetail(snap, stepIdx, state), -4, -3)
             sf._ssTinted = true
           elseif sf._ssTinted then
             sf:SetBackdropColor(defBg[1], defBg[2], defBg[3], defBg[4] or 0.9)
@@ -1011,7 +1179,10 @@ function UI.ApplyCardHighlights(snap)
                 sf.number.text:SetTextColor(defTitle[1], defTitle[2], defTitle[3], defTitle[4] or 1)
               end
             end
+            UpdateCardBadge(sf, nil, nil, nil)
             sf._ssTinted = nil
+          else
+            UpdateCardBadge(sf, nil, nil, nil)
           end
         end
       end
@@ -1027,6 +1198,7 @@ function UI.ApplyCardHighlights(snap)
           if style then
             lf._ssStyle = style
             lf:SetBackdropColor(style.bg[1], style.bg[2], style.bg[3], style.bg[4])
+            UpdateCardBadge(lf, state, style, BuildCardBadgeDetail(snap, stepIdx, state), -3, -2)
             lf._ssTinted = true
             if not lf._ssLeaveHooked and type(lf.HookScript) == "function" then
               lf._ssLeaveHooked = true
@@ -1040,7 +1212,10 @@ function UI.ApplyCardHighlights(snap)
           elseif lf._ssTinted then
             lf._ssStyle = nil
             lf:SetBackdropColor(defListBg[1], defListBg[2], defListBg[3], defListBg[4] or 0.85)
+            UpdateCardBadge(lf, nil, nil, nil)
             lf._ssTinted = nil
+          else
+            UpdateCardBadge(lf, nil, nil, nil)
           end
         end
       end
@@ -1142,27 +1317,28 @@ function UI.Update(snap)
     mainText:SetPoint("LEFT", statusDot, "RIGHT", 6, 0)
     mainText:SetPoint("RIGHT", restedBadge, "LEFT", -6, 0)
 
+    local modePrefix = db.autoSkip and "|cff4ade80AUTO|r " or ""
     if not snap.expectedNow then
       statusDot:SetColorTexture(0.5, 0.55, 0.65, 1)
       ApplyBox(barFrame, C.bgBar, C.border)
-      mainText:SetText("|cff94a3b8SmartSkip: No curve|r")
+      mainText:SetText(modePrefix .. "|cff94a3b8SmartSkip: No curve|r")
     elseif snap.isOutleveled then
       statusDot:SetColorTexture(0.75, 0.52, 0.98, 1)
       ApplyBox(barFrame, { 0.11, 0.08, 0.17, 0.95 }, { 0.65, 0.44, 0.92, 1 })
       local tag = snap.expressActive and "Express" or "Outleveled"
-      mainText:SetText(string.format("|cffd8b4fe%s (+%.1f)|r", tag, snap.effectiveAhead or 0))
+      mainText:SetText(string.format("%s|cffd8b4fe%s (+%.1f)|r", modePrefix, tag, snap.effectiveAhead or 0))
     elseif snap.isAhead then
       statusDot:SetColorTexture(C.emerald[1], C.emerald[2], C.emerald[3], 1)
       ApplyBox(barFrame, C.bgBar, { 0.20, 0.58, 0.36, 1 })
-      mainText:SetText(string.format("|cff4ade80+%.1f Lv Ahead|r", snap.effectiveAhead or 0))
+      mainText:SetText(string.format("%s|cff4ade80+%.1f Lv Ahead|r", modePrefix, snap.effectiveAhead or 0))
     elseif (snap.effectiveAhead or 0) >= -0.25 then
       statusDot:SetColorTexture(C.sky[1], C.sky[2], C.sky[3], 1)
       ApplyBox(barFrame, C.bgBar, C.border)
-      mainText:SetText(string.format("|cffcbd5e1On Curve (%+.1f)|r", snap.effectiveAhead or 0))
+      mainText:SetText(string.format("%s|cffcbd5e1On Curve (%+.1f)|r", modePrefix, snap.effectiveAhead or 0))
     else
       statusDot:SetColorTexture(C.amber[1], C.amber[2], C.amber[3], 1)
       ApplyBox(barFrame, C.bgBar, { 0.65, 0.45, 0.16, 1 })
-      mainText:SetText(string.format("|cfffbbf24%.1f Lv Behind|r", snap.effectiveAhead or 0))
+      mainText:SetText(string.format("%s|cfffbbf24%.1f Lv Behind|r", modePrefix, snap.effectiveAhead or 0))
     end
 
     local barW = barFrame:GetWidth() or 295
