@@ -1,0 +1,146 @@
+-- Tests for the skip analysis. They run outside the game, from the repository root:
+--
+--   lua5.1 tests/run.lua
+--
+-- Each test loads the real Core.lua and Analyzer.lua against a fake game: a RestedXP
+-- guide and a QuestieDB quest table, both written out in the test itself.
+
+local ADDON_DIR = "RXPSmartSkip/"
+
+-- Runs the analysis for `guide`, with `questDB` standing in for QuestieDB.
+local function Analyze(guide, questDB)
+  _G.RXPSmartSkipDB = nil
+  _G.RXPCData = { currentStep = 1 }
+  _G.RXPGuides = _G.RXPGuides or {}
+  _G.RXPGuides.currentGuide = guide
+  _G.GetLibQuestieDB = function()
+    return { Quest = { Get = function(qid, field) return questDB[qid] and questDB[qid][field] end } }
+  end
+
+  local namespace = {}
+  assert(loadfile(ADDON_DIR .. "Core.lua"))("RXPSmartSkip", namespace)
+  assert(loadfile(ADDON_DIR .. "Analyzer.lua"))("RXPSmartSkip", namespace)
+  return namespace.SS.Analyzer.Analyze()
+end
+
+-- A guide with one optional step per quest, which accepts the quest and has an objective
+-- to complete (a quest with no objective counts as free XP and is always kept).
+-- Optional quests are skip candidates unless something protects them, which is what these tests are about.
+local function GuideAccepting(questIds)
+  local steps = {}
+  for _, qid in ipairs(questIds) do
+    local elements = { { tag = "accept", questId = qid }, { tag = "complete", questId = qid } }
+    table.insert(steps, { optional = true, elements = elements })
+  end
+  return { name = "Test Guide", steps = steps }
+end
+
+local function Requires(...) return { preQuestSingle = { ... } } end
+local function LeadsTo(qid) return { nextQuestInChain = qid } end
+
+local function ChainOfFirstQuest(snapshot)
+  return table.concat(snapshot.currentStepInfo.chainIds, " > ")
+end
+
+local function IsSkipCandidate(snapshot, qid)
+  return snapshot.candidateByQid[qid] ~= nil
+end
+
+local failures = 0
+local function test(name, body)
+  local ok, err = pcall(body)
+  print((ok and "PASS  " or "FAIL  ") .. name .. (ok and "" or "\n      " .. tostring(err)))
+  if not ok then failures = failures + 1 end
+end
+
+local function expect(actual, expected)
+  if actual ~= expected then
+    error(("expected %s, got %s"):format(tostring(expected), tostring(actual)), 2)
+  end
+end
+
+--------------------------------------------------------------------------------------------
+
+test("a lone optional quest is a skip candidate", function()
+  local snapshot = Analyze(GuideAccepting({ 1 }), {})
+  expect(IsSkipCandidate(snapshot, 1), true)
+end)
+
+test("a two-quest chain can still be skipped, and skips both", function()
+  local snapshot = Analyze(GuideAccepting({ 1, 2 }), { [2] = Requires(1) })
+  expect(IsSkipCandidate(snapshot, 1), true)
+  expect(table.concat(snapshot.candidateByQid[1].chainIds, " > "), "1 > 2")
+end)
+
+test("a three-quest chain linked forwards is protected", function()
+  local snapshot = Analyze(GuideAccepting({ 1, 2, 3 }), { [1] = LeadsTo(2), [2] = LeadsTo(3) })
+  expect(ChainOfFirstQuest(snapshot), "1 > 2 > 3")
+  expect(IsSkipCandidate(snapshot, 1), false)
+end)
+
+test("a three-quest chain linked only by prerequisites is protected", function()
+  local snapshot = Analyze(GuideAccepting({ 1, 2, 3 }), { [2] = Requires(1), [3] = Requires(2) })
+  expect(ChainOfFirstQuest(snapshot), "1 > 2 > 3")
+  expect(IsSkipCandidate(snapshot, 1), false)
+end)
+
+test("a chain that mixes both kinds of link is protected", function()
+  -- The Forgotten Pools chain as QuestieDB records it: nothing leads on from
+  -- Altered Beings (880); the link exists only as a prerequisite of quest 1489.
+  local questDB = {
+    [870] = LeadsTo(877),
+    [877] = LeadsTo(880),
+    [1489] = { preQuestSingle = { 880 }, nextQuestInChain = 1490 },
+    [1490] = LeadsTo(914),
+  }
+  local snapshot = Analyze(GuideAccepting({ 870, 877, 880, 1489, 1490, 914 }), questDB)
+  expect(ChainOfFirstQuest(snapshot), "870 > 877 > 880 > 1489 > 1490 > 914")
+  expect(IsSkipCandidate(snapshot, 880), false)
+end)
+
+test("the longest branch decides, not the lowest quest ID", function()
+  -- Quest 1 is followed by 2 (a dead end) and by 3 > 4 > 5.
+  local questDB = { [2] = Requires(1), [3] = Requires(1), [4] = Requires(3), [5] = Requires(4) }
+  local snapshot = Analyze(GuideAccepting({ 1, 2, 3, 4, 5 }), questDB)
+  expect(ChainOfFirstQuest(snapshot), "1 > 3 > 4 > 5")
+  expect(IsSkipCandidate(snapshot, 1), false)
+end)
+
+test("quests that require each other do not hang the analysis", function()
+  local snapshot = Analyze(GuideAccepting({ 1, 2 }), { [1] = Requires(2), [2] = Requires(1) })
+  expect(snapshot.quests[1].isLongChain, false)
+end)
+
+test("a chain is followed for at most eight quests after the first", function()
+  local questIds, questDB = {}, {}
+  for qid = 1, 12 do
+    questIds[qid] = qid
+    questDB[qid] = Requires(qid - 1)
+  end
+  local snapshot = Analyze(GuideAccepting(questIds), questDB)
+  expect(#snapshot.currentStepInfo.chainIds, 9)
+end)
+
+test("a quest the next guide turns in is protected", function()
+  local thisGuide = GuideAccepting({ 1 })
+  thisGuide.next = "Next Guide"
+  local nextGuide = { name = "Next Guide", steps = { { elements = { { tag = "turnin", questId = 1 } } } } }
+
+  -- RestedXP resolves the next guide to a registry entry that has no steps yet;
+  -- FetchGuide parses it and returns the parsed guide as a different table.
+  local registryEntry = { name = "Next Guide" }
+  _G.RXPGuides = {
+    ResolveNextGuide = function() return registryEntry end,
+    FetchGuide = function(_, entry) return entry == registryEntry and nextGuide or entry end,
+  }
+
+  local snapshot = Analyze(thisGuide, {})
+  _G.RXPGuides = nil
+  expect(snapshot.quests[1].isBridgeQuest, true)
+  expect(IsSkipCandidate(snapshot, 1), false)
+end)
+
+--------------------------------------------------------------------------------------------
+
+print(failures == 0 and "\nAll tests passed." or ("\n" .. failures .. " test(s) failed."))
+os.exit(failures == 0 and 0 or 1)

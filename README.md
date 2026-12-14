@@ -2,6 +2,8 @@
 
 A companion addon for **RestedXP Guides** (WoW Forever, Classic Era, and TBC Anniversary) that detects when you're outleveling your current guide — including your **Rested XP** — and helps you trim off-route detours, missing-quest dead ends, and outleveled filler **without breaking quest chains or future guide prerequisites**.
 
+Requires [RestedXP Guides](https://www.curseforge.com/wow/addons/restedxp-guide) v4.11.43+ and [QuestieDB](https://www.curseforge.com/wow/addons/questiedb).
+
 ## Features
 
 - **Level Curve + Rested XP Projection**
@@ -17,7 +19,7 @@ A companion addon for **RestedXP Guides** (WoW Forever, Classic Era, and TBC Ann
     - **Red / Crimson:** Missing-quest / orphan steps (quest not in your log and prereq missing — never fly across a zone for nothing!)
     - **Green:** Already marked skipped
 - **Outleveled Guide Detection + Next-Guide Bridge & Express Mode**
-  - When `+2.0 Lv` ahead (or past the guide's max level), peeks into the next 1–2 guides in your category to detect every carry-over chain prerequisite and flight path.
+  - When `+2.0 Lv` ahead (or past the guide's max level), peeks into the next 3 guides in your category to detect every carry-over chain prerequisite and flight path.
   - **Express Mode** turns all *self-contained local quests* amber while keeping only next-guide bridge chains, flight paths, ready turn-ins, and essential steps navy — and offers a 1-click **`Next ->`** jump once 0 bridge items remain.
 - **Orphan / Missing-Quest Detection**
   - Flags `.complete` / `.turnin` steps (and blocked follow-up `.accept` steps via QuestieDB) for quests you don't have in your log, with a 1-click **`Skip ->`** button on the bar.
