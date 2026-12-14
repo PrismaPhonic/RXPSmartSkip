@@ -2,7 +2,7 @@
 ## Title: RXP SmartSkip
 ## Notes: Detects when you are outleveling a RestedXP guide (including Rested XP) and highlights/skips detour quests, missing-quest steps, and local-only filler while protecting chains and next-guide prerequisites.
 ## Author: RelevantJesse
-## Version: 1.0.4
+## Version: 1.0.5
 ## Dependencies: RXPGuides
 ## OptionalDeps: Questie, RXP_DualBox_Forever
 ## SavedVariables: RXPSmartSkipDB

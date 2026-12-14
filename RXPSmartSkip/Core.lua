@@ -5,7 +5,7 @@ NS.SS = SS
 _G.RXPSmartSkip = SS
 
 SS.ADDON_NAME = ADDON_NAME
-SS.VERSION = "1.0.4"
+SS.VERSION = "1.0.5"
 SS.PREFIX = "RXPSS1"
 
 local DEFAULTS = {
@@ -71,10 +71,13 @@ end
 function SS.IsSelfSender(sender)
   local sShort = SS.GetShortName(sender):lower()
   if sShort == "" then return false end
-  local selfShort = SS.GetShortName((type(UnitName) == "function" and UnitName("player")) or ""):lower()
-  if selfShort ~= "" and sShort == selfShort then return true end
   local selfFull = SS.GetSelfFullName():lower()
   if selfFull ~= "" and sShort == selfFull then return true end
+  -- Only fall back to first-name match when character has no WoW Forever surname
+  if not selfFull:find(" ", 1, true) then
+    local selfShort = SS.GetShortName((type(UnitName) == "function" and UnitName("player")) or ""):lower()
+    if selfShort ~= "" and sShort == selfShort then return true end
+  end
   return false
 end
 

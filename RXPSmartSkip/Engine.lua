@@ -71,10 +71,35 @@ function Engine.BroadcastState(force)
   BroadcastParty(payload)
 end
 
+local function IsDeadEmptyPlaceholder(snap, stepIdx)
+  if not snap or not snap.stepMeta then return false end
+  local sm = snap.stepMeta[stepIdx]
+  if not sm or not sm.isEmptyPlaceholder or sm.hasEssential or sm.gotoPoint or #sm.qids > 0 then
+    return false
+  end
+  if sm.requires then
+    local rxp = SS.GetRXPAddon()
+    local guide = rxp and rxp.currentGuide
+    if guide and type(guide.labels) == "table" and type(guide.steps) == "table" then
+      for reqName in string.gmatch(sm.requires, "%s*([^;]+)%s*") do
+        local reqIdx = guide.labels[reqName]
+        local reqStep = reqIdx and guide.steps[reqIdx]
+        if reqStep and reqStep.sticky and reqStep.active and not (RXPCData and RXPCData.stepSkip and RXPCData.stepSkip[reqIdx]) then
+          return false
+        end
+      end
+    end
+  end
+  return true
+end
+
 -- Strict purity check: ONLY skip a step if EVERY quest on it is skipped (or auto-skippable)
 -- and it contains ZERO travel/utility/essential elements!
 local function IsStepExclusivelySkipped(snap, stepIdx, allowAutoMark)
   if not snap or not snap.stepMeta then return false, nil end
+  if IsDeadEmptyPlaceholder(snap, stepIdx) then
+    return true, nil
+  end
   local sm = snap.stepMeta[stepIdx]
   if not sm or sm.hasEssential or #sm.qids == 0 then
     return false, nil
@@ -95,7 +120,10 @@ local function IsStepExclusivelySkipped(snap, stepIdx, allowAutoMark)
 
   local newlyMarked = {}
   for _, qid in ipairs(sm.qids) do
-    if charDB.skippedQuests[qid] then
+    if SS.IsQuestReadyToTurnIn(qid) then
+      -- Never skip a step for a quest the player has already finished and can turn in!
+      return false, nil
+    elseif charDB.skippedQuests[qid] then
       -- already explicitly skipped
     elseif allowAutoMark and db.autoSkip and snap.isAhead and snap.candidateByQid[qid] and not SS.IsQuestReadyToTurnIn(qid) and not charDB.keptQuests[qid] then
       local cand = snap.candidateByQid[qid]
@@ -277,6 +305,21 @@ function Engine.LoadNextGuide()
   return false
 end
 
+local function RestoreCompletedSkippedQuests()
+  local _, charDB = SS.EnsureDB()
+  if type(charDB.skippedQuests) ~= "table" then return end
+  local restored = {}
+  for qid, info in pairs(charDB.skippedQuests) do
+    if SS.IsOnQuest(qid) and SS.IsQuestReadyToTurnIn(qid) then
+      table.insert(restored, { qid = qid, name = (type(info) == "table" and info.name) or SS.GetQuestTitle(qid) })
+    end
+  end
+  for _, item in ipairs(restored) do
+    charDB.skippedQuests[item.qid] = nil
+    SS.Print("Completed |cff4ade80" .. tostring(item.name) .. "|r — restored so RXP guides you to turn it in!")
+  end
+end
+
 function Engine.Refresh(tryAutoAdvance)
   local db = SS.EnsureDB()
   if not db.enabled then
@@ -284,6 +327,8 @@ function Engine.Refresh(tryAutoAdvance)
     if SS.UI and SS.UI.Update then SS.UI.Update(nil) end
     return
   end
+
+  RestoreCompletedSkippedQuests()
 
   local shouldAdvance = (tryAutoAdvance == true) or pendingAutoAdvance
   pendingAutoAdvance = false

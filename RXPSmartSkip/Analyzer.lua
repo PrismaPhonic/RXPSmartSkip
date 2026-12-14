@@ -106,6 +106,18 @@ local function BuildNextGuideBridge(rxp, guide)
   return result
 end
 
+-- Hard-protected quest IDs that should NEVER be skipped even in Express / Outleveled mode
+-- (e.g. WoW Forever Cozy Sleeping Bag +3% XP chain, Horde & Alliance)
+local ESSENTIAL_QUEST_IDS = {
+  [79007] = true, -- ...and that note you found (Horde Sleeping Bag)
+  [79008] = true, -- ...and that note you found (Alliance Sleeping Bag)
+  [79192] = true, -- Stepping Stones
+  [79980] = true, -- Scramble
+  [79974] = true, -- Wet Job
+  [79975] = true, -- Eagle's Fist
+  [79976] = true, -- This Must Be The Place (Cozy Sleeping Bag reward!)
+}
+
 local ESSENTIAL_KEYWORDS = {
   "sleeping bag", "attune", "attunement", "riding", "mount", "flight",
   "totem", "stance", "bear form", "aquatic form", "cat form", "travel form",
@@ -371,6 +383,7 @@ function Analyzer.Analyze(peerCurve)
   for idx = 1, totalSteps do
     local st = steps[idx]
     local isRequiredByLater = (st and st.label and requiredLabels[st.label]) and true or false
+    local elemCount = (st and type(st.elements) == "table") and #st.elements or 0
     local sm = {
       index = idx,
       optional = (st and st.optional == true) or false,
@@ -378,6 +391,9 @@ function Analyzer.Analyze(peerCurve)
       completewith = (st and st.completewith ~= nil) or false,
       isPassiveAlongWay = (st and st.sticky == true and st.completewith ~= nil and not isRequiredByLater) or false,
       loop = (st and st.loop == true) or false,
+      requires = (st and type(st.requires) == "string" and st.requires ~= "") and st.requires or nil,
+      elementCount = elemCount,
+      isEmptyPlaceholder = (st and st.optional == true and elemCount == 0) and true or false,
       gotoPoint = ExtractStepGoto(st),
       qids = {},
       qidSet = {},
@@ -564,6 +580,7 @@ function Analyzer.Analyze(peerCurve)
 
   local function ChainHasEssential(chainIds)
     for _, cid in ipairs(chainIds) do
+      if ESSENTIAL_QUEST_IDS[cid] then return true end
       local cq = quests[cid]
       local cName = (cq and cq.name) or SS.GetQuestTitle(cid)
       if MatchesEssentialKeyword(cName) then return true end
@@ -583,7 +600,7 @@ function Analyzer.Analyze(peerCurve)
           local q = quests[qid]
           if q then
             local chainIds = TraceChain(qid)
-            if (#chainIds >= 3) or q.isClassOnly or MatchesEssentialKeyword(q.name) or charDB.keptQuests[qid] then
+            if (#chainIds >= 3) or ESSENTIAL_QUEST_IDS[qid] or q.isClassOnly or MatchesEssentialKeyword(q.name) or charDB.keptQuests[qid] then
               isMandatory = true
               break
             end
@@ -665,7 +682,7 @@ function Analyzer.Analyze(peerCurve)
       end
     end
     local isBridgeQuest = (bridgeTarget ~= nil)
-    local isHardEssential = q.isClassOnly or q.hasEssentialStep or MatchesEssentialKeyword(q.name) or ChainHasEssential(chainIds)
+    local isHardEssential = ESSENTIAL_QUEST_IDS[qid] or q.isClassOnly or q.hasEssentialStep or MatchesEssentialKeyword(q.name) or ChainHasEssential(chainIds)
     local isEssential = isHardEssential or isBridgeQuest or ((not expressActive) and isLongChain)
     q.isEssential = isEssential
     q.isBridgeQuest = isBridgeQuest
@@ -983,11 +1000,12 @@ function Analyzer.Analyze(peerCurve)
                 seenBridgeKey[key] = true
                 table.insert(bridgeItems, { kind = "turnin", step = idx, qid = qid, label = "Turn-in: " .. tostring(q.name) })
               end
-            elseif (q.isClassOnly or MatchesEssentialKeyword(q.name)) and not orphanAtStep then
+            elseif (ESSENTIAL_QUEST_IDS[qid] or q.isClassOnly or MatchesEssentialKeyword(q.name)) and not orphanAtStep then
               local key = "ess:" .. tostring(qid)
               if not seenBridgeKey[key] then
                 seenBridgeKey[key] = true
-                table.insert(bridgeItems, { kind = "essential", step = idx, qid = qid, label = "Essential: " .. tostring(q.name) })
+                local tagLabel = ESSENTIAL_QUEST_IDS[qid] and ("Sleeping Bag: " .. tostring(q.name)) or ("Essential: " .. tostring(q.name))
+                table.insert(bridgeItems, { kind = "essential", step = idx, qid = qid, label = tagLabel })
               end
             end
           end
@@ -1030,7 +1048,7 @@ function Analyzer.Analyze(peerCurve)
       local isSkipped = (charDB.skippedQuests[primaryQid] ~= nil)
       local isKept = (charDB.keptQuests[primaryQid] == true)
       local isOnQuest = SS.IsOnQuest(primaryQid)
-      local isEssential = q and (q.isClassOnly or q.hasEssentialStep or MatchesEssentialKeyword(q.name)) or false
+      local isEssential = ESSENTIAL_QUEST_IDS[primaryQid] or (q and (q.isClassOnly or q.hasEssentialStep or MatchesEssentialKeyword(q.name)) or false)
       local cand = candidateByQid[primaryQid]
       local reasonText
       if currentStepOrphan then
@@ -1063,7 +1081,9 @@ function Analyzer.Analyze(peerCurve)
         elseif q.chainFollowup then
           table.insert(keepReasons, "Part of a quest chain")
         end
-        if q.isClassOnly then
+        if ESSENTIAL_QUEST_IDS[primaryQid] then
+          table.insert(keepReasons, "Cozy Sleeping Bag (+3% XP) chain")
+        elseif q.isClassOnly then
           table.insert(keepReasons, "Class quest")
         elseif q.hasEssentialStep or MatchesEssentialKeyword(q.name) then
           table.insert(keepReasons, "Essential / utility step")

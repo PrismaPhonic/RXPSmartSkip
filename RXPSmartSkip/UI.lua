@@ -1046,7 +1046,7 @@ local function ClassifyCardState(snap, stepIdx, elementRows)
   elseif not (sm and sm.hasTurnin) and not hasEssentialQuest and not hasReadyTurnin then
     if sm and sm.isPassiveAlongWay then
       return "along_way"
-    elseif (alongWayCount + candidateCount) > 0 and coreCount == 0 then
+    elseif sm and (sm.sticky or sm.completewith) and (alongWayCount + candidateCount) > 0 and coreCount == 0 then
       return "along_way"
     end
   end
