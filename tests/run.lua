@@ -11,6 +11,8 @@ local ADDON_DIR = "RXPSmartSkip/"
 local WAILING_CAVERNS, RAZORFEN_KRAUL_QUESTS = 718, 1717
 local DUNGEONS = { [WAILING_CAVERNS] = { "Wailing Caverns" }, [491] = { "Razorfen Kraul", { RAZORFEN_KRAUL_QUESTS } } }
 local DUNGEON_GUIDE = "RestedXP Forever Dungeon Guide (H)"
+local DUNGEON_BOSS = 100
+local NPCS = { [DUNGEON_BOSS] = { zoneID = WAILING_CAVERNS } }
 
 -- Runs the analysis for `guide`, with `questDB` standing in for QuestieDB.
 -- `settings` overrides the addon's defaults.
@@ -29,6 +31,7 @@ local function Analyze(guide, questDB, settings)
           return ids
         end,
       },
+      Npc = { Get = function(id, field) return NPCS[id] and NPCS[id][field] end },
       Support = { Get = function() return { private = { dungeons = DUNGEONS } } end },
     }
   end
@@ -164,7 +167,13 @@ test("a dungeon's alternative zone IDs count as that dungeon", function()
   expect(IsSkipCandidate(snapshot, 1), false)
 end)
 
-local LEADS_TO_DUNGEON = { [2] = { preQuestSingle = { 1 }, zoneOrSort = WAILING_CAVERNS } }
+test("a quest filed under the zone outside a dungeon counts when its target is inside", function()
+  local questDB = { [2] = { preQuestSingle = { 1 }, objectives = { { { DUNGEON_BOSS } } } } }
+  local snapshot = Analyze(GuideAccepting({ 1 }, DUNGEON_GUIDE), questDB)
+  expect(IsSkipCandidate(snapshot, 1), false)
+end)
+
+local LEADS_TO_DUNGEON ={ [2] = { preQuestSingle = { 1 }, zoneOrSort = WAILING_CAVERNS } }
 
 test("a quest leading to a dungeon quest can be skipped on a guide that is not a dungeon guide", function()
   local snapshot = Analyze(GuideAccepting({ 1 }), LEADS_TO_DUNGEON)

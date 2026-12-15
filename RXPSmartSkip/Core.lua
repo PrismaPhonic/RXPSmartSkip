@@ -389,8 +389,21 @@ local function FindQuestsLeadingToDungeons()
     for prerequisite in pairs(SS.GetQuestPreQuests(qid) or {}) do MarkWithPrerequisites(prerequisite) end
   end
 
+  -- QuestieDB files some dungeon quests under the zone outside, so also check where their targets live
+  local function IsDungeonQuest(qid)
+    if dungeonZones[lib.Quest.Get(qid, "zoneOrSort")] then return true end
+    local objectives = lib.Quest.Get(qid, "objectives") or {}
+    for _, creature in ipairs(objectives[1] or {}) do
+      if dungeonZones[lib.Npc.Get(creature[1], "zoneID")] then return true end
+    end
+    for _, object in ipairs(objectives[2] or {}) do
+      if dungeonZones[lib.Object.Get(object[1], "zoneID")] then return true end
+    end
+    return false
+  end
+
   for _, qid in ipairs(lib.Quest.GetAllIds()) do
-    if dungeonZones[lib.Quest.Get(qid, "zoneOrSort")] then MarkWithPrerequisites(qid) end
+    if IsDungeonQuest(qid) then MarkWithPrerequisites(qid) end
   end
   return leadsToDungeon
 end
