@@ -35,7 +35,10 @@ local btnAuto, btnThreshold, btnDetour, btnDock, btnReset
 
 local function ApplyBox(frame, bg, border)
   if frame and frame.SetBackdrop then
-    frame:SetBackdrop(FLAT_BG)
+    if not frame._ssBackdropSet then
+      frame:SetBackdrop(FLAT_BG)
+      frame._ssBackdropSet = true
+    end
     frame:SetBackdropColor(bg[1], bg[2], bg[3], bg[4] or 1)
     frame:SetBackdropBorderColor(border[1], border[2], border[3], border[4] or 1)
   end
@@ -928,7 +931,10 @@ local function UpdateCardBadge(parentFrame, state, style, detail, xOff, yOff)
   if not parentFrame then return end
   local badge = parentFrame._ssBadge
   if not style or not style.badge then
-    if badge then badge:Hide() end
+    if badge then
+      badge._state = nil
+      if badge:IsShown() then badge:Hide() end
+    end
     return
   end
   if not badge then
@@ -963,15 +969,22 @@ local function UpdateCardBadge(parentFrame, state, style, detail, xOff, yOff)
     badge:SetScript("OnLeave", function() GameTooltip:Hide() end)
     parentFrame._ssBadge = badge
   end
+  badge._detail = detail
+  local targetX = xOff or -4
+  local targetY = yOff or -3
+  if badge._state == state and badge._xOff == targetX and badge._yOff == targetY and badge:IsShown() then
+    return
+  end
   badge._state = state
   badge._style = style
-  badge._detail = detail
+  badge._xOff = targetX
+  badge._yOff = targetY
   ApplyBox(badge, style.badgeBg or style.bg, style.border)
   badge.lbl:SetText(style.badge)
   badge.lbl:SetTextColor(style.title[1], style.title[2], style.title[3], 1)
   badge:SetWidth(math.ceil((badge.lbl:GetStringWidth() or 34) + 8))
   badge:ClearAllPoints()
-  badge:SetPoint("TOPRIGHT", parentFrame, "TOPRIGHT", xOff or -4, yOff or -3)
+  badge:SetPoint("TOPRIGHT", parentFrame, "TOPRIGHT", targetX, targetY)
   badge:SetFrameLevel((parentFrame:GetFrameLevel() or 1) + 4)
   badge:Show()
 end
@@ -986,8 +999,10 @@ local function SetTexGroupColor(group, col)
   end
 end
 
-local function ClassifyCardState(snap, stepIdx, elementRows)
-  local db, charDB = SS.EnsureDB()
+local function ClassifyCardState(snap, stepIdx, elementRows, db, charDB)
+  if not db or not charDB then
+    db, charDB = SS.EnsureDB()
+  end
   if not db.enabled or not db.highlightCards or not snap then
     return nil
   end
@@ -1056,6 +1071,7 @@ end
 function UI.ApplyCardHighlights(snap)
   local rxp = SS.GetRXPAddon()
   if not rxp then return end
+  local db, charDB = SS.EnsureDB()
 
   local v2 = rxp.v2
   local useV2 = v2 and type(v2.IsEnabled) == "function" and v2:IsEnabled()
@@ -1077,7 +1093,7 @@ function UI.ApplyCardHighlights(snap)
           if not stepIdx and type(stepItem.elementRows) == "table" and stepItem.elementRows[1] and stepItem.elementRows[1].step then
             stepIdx = stepItem.elementRows[1].step.index
           end
-          local state = ClassifyCardState(snap, stepIdx, stepItem.elementRows)
+          local state = ClassifyCardState(snap, stepIdx, stepItem.elementRows, db, charDB)
           local style = state and CARD_STYLES[state] or nil
           if style then
             SetTexGroupColor(stepItem.card.rxpBackground, style.bg)
@@ -1117,7 +1133,7 @@ function UI.ApplyCardHighlights(snap)
       for _, item in pairs(listItems) do
         if type(item) == "table" and item.frame then
           local stepIdx = item.index or (item.row and item.row.index)
-          local state = ClassifyCardState(snap, stepIdx, nil)
+          local state = ClassifyCardState(snap, stepIdx, nil, db, charDB)
           local style = state and CARD_STYLES[state] or nil
           if style then
             SetTexGroupColor(item.frame.rxpBackground, style.bg)
@@ -1147,7 +1163,7 @@ function UI.ApplyCardHighlights(snap)
       for _, sf in ipairs(pool) do
         if sf and sf.SetBackdropColor then
           local stepIdx = (sf.step and sf.step.index) or sf.index
-          local state = ClassifyCardState(snap, stepIdx, nil)
+          local state = ClassifyCardState(snap, stepIdx, nil, db, charDB)
           local style = state and CARD_STYLES[state] or nil
           if style then
             sf:SetBackdropColor(style.bg[1], style.bg[2], style.bg[3], style.bg[4])
@@ -1191,9 +1207,9 @@ function UI.ApplyCardHighlights(snap)
     local scrollPool = rxpFrame and rxpFrame.ScrollChild and rxpFrame.ScrollChild.framePool
     if type(scrollPool) == "table" then
       for _, lf in ipairs(scrollPool) do
-        if lf and lf.SetBackdropColor then
+        if lf and lf.SetBackdropColor and (lf:IsShown() or lf._ssTinted) then
           local stepIdx = (lf.step and lf.step.index) or lf.index
-          local state = ClassifyCardState(snap, stepIdx, nil)
+          local state = ClassifyCardState(snap, stepIdx, nil, db, charDB)
           local style = state and CARD_STYLES[state] or nil
           if style then
             lf._ssStyle = style

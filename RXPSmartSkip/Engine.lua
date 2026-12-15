@@ -367,16 +367,33 @@ function Engine.ScheduleRefresh(delay, tryAutoAdvance)
   end
 end
 
-local function ScheduleCardTint()
+local cardTintPending = false
+local cardPosPending = false
+
+local function RunCardTint()
+  cardTintPending = false
+  local doPos = cardPosPending
+  cardPosPending = false
   if not SS.UI then return end
+  if doPos and SS.UI.ApplyPosition then
+    SS.UI.ApplyPosition()
+  end
+  if SS.UI.ApplyCardHighlights then
+    SS.UI.ApplyCardHighlights(lastSnap)
+  end
+end
+
+local function ScheduleCardTint(includePosition)
+  if not SS.UI then return end
+  if includePosition ~= false then
+    cardPosPending = true
+  end
+  if cardTintPending then return end
+  cardTintPending = true
   if C_Timer and C_Timer.After then
-    C_Timer.After(0, function()
-      if SS.UI.ApplyPosition then SS.UI.ApplyPosition() end
-      if SS.UI.ApplyCardHighlights then SS.UI.ApplyCardHighlights(lastSnap) end
-    end)
+    C_Timer.After(0.05, RunCardTint)
   else
-    if SS.UI.ApplyPosition then SS.UI.ApplyPosition() end
-    if SS.UI.ApplyCardHighlights then SS.UI.ApplyCardHighlights(lastSnap) end
+    RunCardTint()
   end
 end
 
@@ -392,7 +409,7 @@ local function HookRXP()
       if not isAdvancing then
         Engine.ScheduleRefresh(0.18, true)
       end
-      ScheduleCardTint()
+      ScheduleCardTint(true)
       if ok then return r1, r2 end
     end
   end
@@ -400,32 +417,37 @@ local function HookRXP()
   if not hookedV1 and rxp.RXPFrame then
     hookedV1 = true
     if type(rxp.UpdateTheme) == "function" then
-      hooksecurefunc(rxp, "UpdateTheme", ScheduleCardTint)
+      hooksecurefunc(rxp, "UpdateTheme", function() ScheduleCardTint(false) end)
     end
     if type(rxp.LoadGuide) == "function" then
       hooksecurefunc(rxp, "LoadGuide", function()
         Engine.ScheduleRefresh(0.25, false)
-        ScheduleCardTint()
+        ScheduleCardTint(true)
       end)
     end
     if type(rxp.RXPFrame.SetStepFrameAnchor) == "function" then
-      hooksecurefunc(rxp.RXPFrame, "SetStepFrameAnchor", ScheduleCardTint)
+      hooksecurefunc(rxp.RXPFrame, "SetStepFrameAnchor", function() ScheduleCardTint(true) end)
     end
     if rxp.RXPFrame.BottomFrame and type(rxp.RXPFrame.BottomFrame.UpdateFrame) == "function" then
-      hooksecurefunc(rxp.RXPFrame.BottomFrame, "UpdateFrame", ScheduleCardTint)
+      hooksecurefunc(rxp.RXPFrame.BottomFrame, "UpdateFrame", function(self, stepn)
+        if stepn ~= nil or (type(self) == "table" and self.step ~= nil) then
+          return
+        end
+        ScheduleCardTint(false)
+      end)
     end
     if rxp.RXPFrame.CurrentStepFrame and type(rxp.RXPFrame.CurrentStepFrame.UpdateText) == "function" then
-      hooksecurefunc(rxp.RXPFrame.CurrentStepFrame, "UpdateText", ScheduleCardTint)
+      hooksecurefunc(rxp.RXPFrame.CurrentStepFrame, "UpdateText", function() ScheduleCardTint(false) end)
     end
   end
 
   if rxp.v2 and not hookedV2Active then
     hookedV2Active = true
     if type(rxp.v2.UpdateActiveStepsFrame) == "function" then
-      hooksecurefunc(rxp.v2, "UpdateActiveStepsFrame", ScheduleCardTint)
+      hooksecurefunc(rxp.v2, "UpdateActiveStepsFrame", function() ScheduleCardTint(false) end)
     end
     if type(rxp.v2.UpdateActiveStepTheme) == "function" then
-      hooksecurefunc(rxp.v2, "UpdateActiveStepTheme", ScheduleCardTint)
+      hooksecurefunc(rxp.v2, "UpdateActiveStepTheme", function() ScheduleCardTint(false) end)
     end
   end
 
@@ -433,7 +455,7 @@ local function HookRXP()
     local gw = (rxp.v2.state and rxp.v2.state.guideWindow) or nil
     if gw and gw.guideSteps and type(gw.guideSteps.SetRows) == "function" then
       hookedV2List = true
-      hooksecurefunc(gw.guideSteps, "SetRows", ScheduleCardTint)
+      hooksecurefunc(gw.guideSteps, "SetRows", function() ScheduleCardTint(false) end)
     end
   end
 end
