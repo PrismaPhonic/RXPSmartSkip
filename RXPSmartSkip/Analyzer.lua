@@ -367,6 +367,11 @@ function Analyzer.Analyze(peerCurve)
   )
   local expressActive = isOutleveled and (db.expressMode == true)
 
+  -- RestedXP's dungeon guides all have "dungeon" in their category name
+  local isDungeonGuide = guideGroup:lower():find("dungeon") ~= nil
+  local protectDungeonChains = db.protectDungeonChains == SS.DUNGEON_CHAINS.ON
+    or (db.protectDungeonChains == SS.DUNGEON_CHAINS.AUTO and isDungeonGuide and not expressActive)
+
   -- 1. Walk all steps from curStep..totalSteps and collect quest metadata + step summaries
   local quests = {}
   local stepMeta = {}
@@ -699,7 +704,7 @@ function Analyzer.Analyze(peerCurve)
     end
     local isBridgeQuest = (bridgeTarget ~= nil)
     local isHardEssential = ESSENTIAL_QUEST_IDS[qid] or q.isClassOnly or q.hasEssentialStep or MatchesEssentialKeyword(q.name) or ChainHasEssential(chainIds)
-      or SS.LeadsToDungeon(qid)
+      or (protectDungeonChains and SS.LeadsToDungeon(qid))
     local isEssential = isHardEssential or isBridgeQuest or ((not expressActive) and isLongChain)
     q.isEssential = isEssential
     q.isBridgeQuest = isBridgeQuest
@@ -1098,7 +1103,7 @@ function Analyzer.Analyze(peerCurve)
         elseif q.chainFollowup then
           table.insert(keepReasons, "Part of a quest chain")
         end
-        if SS.LeadsToDungeon(primaryQid) then
+        if protectDungeonChains and SS.LeadsToDungeon(primaryQid) then
           table.insert(keepReasons, "Leads to a dungeon quest")
         end
         if ESSENTIAL_QUEST_IDS[primaryQid] then

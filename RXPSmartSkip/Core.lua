@@ -8,6 +8,10 @@ SS.ADDON_NAME = ADDON_NAME
 SS.VERSION = "1.0.6"
 SS.PREFIX = "RXPSS1"
 
+-- Whether to keep quests that lead to a dungeon quest.
+-- AUTO keeps them on a dungeon guide, except while Express Mode is active.
+SS.DUNGEON_CHAINS = { AUTO = "auto", ON = "on", OFF = "off" }
+
 local DEFAULTS = {
   enabled = true,
   autoSkip = false,          -- Safe Advisor by default; 1-click toggle for Auto-Skip
@@ -21,6 +25,7 @@ local DEFAULTS = {
   almostDonePct = 0.70,      -- Keep active quests already >= 70% complete (or <= 2 remaining & >= 50%)
   highlightCards = true,     -- Tint RXP step cards when a quest is a skip candidate
   showCategoryLine = true,   -- Show active RXP guide category right on the bar (great solo!)
+  protectDungeonChains = SS.DUNGEON_CHAINS.AUTO,
   docked = true,
   drawerOpen = false,
   partySync = true,          -- Sync skips & effective level with party/dualbox partner
@@ -395,4 +400,11 @@ local questsLeadingToDungeons = nil -- built on first use, once per session
 function SS.LeadsToDungeon(qid)
   questsLeadingToDungeons = questsLeadingToDungeons or FindQuestsLeadingToDungeons()
   return questsLeadingToDungeons[qid] == true
+end
+
+local AUTO, ON, OFF = SS.DUNGEON_CHAINS.AUTO, SS.DUNGEON_CHAINS.ON, SS.DUNGEON_CHAINS.OFF
+local NEXT_DUNGEON_CHAINS_SETTING = { [AUTO] = ON, [ON] = OFF, [OFF] = AUTO }
+
+function SS.CycleDungeonChainProtection()
+  SS.db.protectDungeonChains = NEXT_DUNGEON_CHAINS_SETTING[SS.db.protectDungeonChains]
 end

@@ -10,10 +10,12 @@ local ADDON_DIR = "RXPSmartSkip/"
 -- QuestieDB's dungeon list, in its own format: [zoneId] = { name, alternativeZoneIds }
 local WAILING_CAVERNS, RAZORFEN_KRAUL_QUESTS = 718, 1717
 local DUNGEONS = { [WAILING_CAVERNS] = { "Wailing Caverns" }, [491] = { "Razorfen Kraul", { RAZORFEN_KRAUL_QUESTS } } }
+local DUNGEON_GUIDE = "RestedXP Forever Dungeon Guide (H)"
 
 -- Runs the analysis for `guide`, with `questDB` standing in for QuestieDB.
-local function Analyze(guide, questDB)
-  _G.RXPSmartSkipDB = nil
+-- `settings` overrides the addon's defaults.
+local function Analyze(guide, questDB, settings)
+  _G.RXPSmartSkipDB = { settings = settings }
   _G.RXPCData = { currentStep = 1 }
   _G.RXPGuides = _G.RXPGuides or {}
   _G.RXPGuides.currentGuide = guide
@@ -40,13 +42,13 @@ end
 -- A guide with one optional step per quest, which accepts the quest and has an objective
 -- to complete (a quest with no objective counts as free XP and is always kept).
 -- Optional quests are skip candidates unless something protects them, which is what these tests are about.
-local function GuideAccepting(questIds)
+local function GuideAccepting(questIds, group)
   local steps = {}
   for _, qid in ipairs(questIds) do
     local elements = { { tag = "accept", questId = qid }, { tag = "complete", questId = qid } }
     table.insert(steps, { optional = true, elements = elements })
   end
-  return { name = "Test Guide", steps = steps }
+  return { name = "Test Guide", group = group, steps = steps }
 end
 
 local function Requires(...) return { preQuestSingle = { ... } } end
@@ -142,7 +144,7 @@ test("a quest leading to a dungeon quest is protected, however far away the dung
     [877] = Requires(870), [880] = Requires(877), [1489] = Requires(880), [1490] = Requires(1489),
     [914] = { preQuestSingle = { 1490 }, zoneOrSort = WAILING_CAVERNS },
   }
-  local snapshot = Analyze(GuideAccepting({ 870 }), questDB)
+  local snapshot = Analyze(GuideAccepting({ 870 }, DUNGEON_GUIDE), questDB)
   expect(IsSkipCandidate(snapshot, 870), false)
   expect(snapshot.currentStepInfo.reasonText, "Kept: Leads to a dungeon quest")
 end)
@@ -152,14 +154,35 @@ test("the same chain is skippable when it does not end in a dungeon", function()
     [877] = Requires(870), [880] = Requires(877), [1489] = Requires(880), [1490] = Requires(1489),
     [914] = Requires(1490),
   }
-  local snapshot = Analyze(GuideAccepting({ 870 }), questDB)
+  local snapshot = Analyze(GuideAccepting({ 870 }, DUNGEON_GUIDE), questDB)
   expect(IsSkipCandidate(snapshot, 870), true)
 end)
 
 test("a dungeon's alternative zone IDs count as that dungeon", function()
   local questDB = { [2] = { preQuestSingle = { 1 }, zoneOrSort = RAZORFEN_KRAUL_QUESTS } }
-  local snapshot = Analyze(GuideAccepting({ 1 }), questDB)
+  local snapshot = Analyze(GuideAccepting({ 1 }, DUNGEON_GUIDE), questDB)
   expect(IsSkipCandidate(snapshot, 1), false)
+end)
+
+local LEADS_TO_DUNGEON = { [2] = { preQuestSingle = { 1 }, zoneOrSort = WAILING_CAVERNS } }
+
+test("a quest leading to a dungeon quest can be skipped on a guide that is not a dungeon guide", function()
+  local snapshot = Analyze(GuideAccepting({ 1 }), LEADS_TO_DUNGEON)
+  expect(IsSkipCandidate(snapshot, 1), true)
+end)
+
+test("in Express Mode it can be skipped even on a dungeon guide, unless protection is switched on", function()
+  -- Express Mode needs a player who has outlevelled the guide, and a next guide to move on to
+  local guide = GuideAccepting({ 1 }, DUNGEON_GUIDE)
+  guide.name, guide.next = "12-16 The Barrens", "Next Guide"
+  _G.UnitLevel = function() return 60 end
+  _G.RXPGuides = { ResolveNextGuide = function() return { name = "Next Guide", steps = {} } end }
+
+  local snapshot = Analyze(guide, LEADS_TO_DUNGEON, { expressMode = true })
+  expect(IsSkipCandidate(snapshot, 1), true)
+  snapshot = Analyze(guide, LEADS_TO_DUNGEON, { expressMode = true, protectDungeonChains = "on" })
+  expect(IsSkipCandidate(snapshot, 1), false)
+  _G.UnitLevel, _G.RXPGuides = nil, nil
 end)
 
 test("a quest the next guide turns in is protected", function()
